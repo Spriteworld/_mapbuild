@@ -172,6 +172,7 @@ world's output. Without them, the next run can assign different tile ids.
 | `lib.py` | Shared code: `configure()` and the path constants, tileset lookup, zone slicing, layer skeletons and ordering, merging interactions, and registering maps in `index.js` |
 | `outdoor.py`, `inside.py`, `dungeons.py`, `extras.py` | The four stages, each with a `run()` function. Each module's docstring explains its GID policy in detail |
 | `tiled_json.py` | Writes map JSON in exactly the layout Tiled 1.12 uses, so a diff shows only real changes. World scripts that write masters use it, and its JavaScript twin is the world editor's `utils/tiledJson.js`. Run on its own, it rewrites files into Tiled's layout after checking that their content doesn't change: `python3 worlds/_mapbuild/tiled_json.py <file>...` |
+| `zones.py` | Encounter-zone shapes: turns a patch of tiles (tall grass, water) into `encounters` objects that cover it exactly, one rectangle or a traced polygon. The scripts that generate masters from a decomp (`build_kanto_frlg.py`, `build_johto_master.py`) use it |
 | `requirements.txt` | Python dependencies (Pillow) |
 
 ## Rules
