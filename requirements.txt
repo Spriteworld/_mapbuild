@@ -1,0 +1,4 @@
+# Python packages the map pipeline (update_maps.py, _mapbuild/) needs.
+# Without Pillow it still exits 0 but leaves the compiled tileset PNGs unchanged.
+# The world editor installs these into the Python it bundles (worldeditor/scripts/fetch-python.mjs).
+Pillow
