@@ -22,13 +22,17 @@ What stays per-stage:
 """
 
 import json
+import os
 import pathlib
 import re
 
 # ── Path constants ──────────────────────────────────────────────────────────
 # Set by configure(); module functions read them at call time.
 
-WORLDS_DIR  = pathlib.Path(__file__).resolve().parent.parent   # worlds/
+# abspath, not resolve(): this folder is symlinked in as worlds/_mapbuild, and
+# resolving would follow the link out to the standalone checkout, whose
+# siblings aren't the worlds/ tree (_base, the world symlinks).
+WORLDS_DIR  = pathlib.Path(os.path.abspath(__file__)).parent.parent   # worlds/
 BASE_DIR    = WORLDS_DIR / '_base'                             # worlds/_base/
 SHARED_TILESET_DIR = BASE_DIR / 'tileset'
 
@@ -283,7 +287,10 @@ def _tileset_tiles(ts_entry, master_path):
     """Return the per-tile list of a master tileset entry (embedded or external)."""
     if 'source' not in ts_entry:
         return ts_entry.get('tiles', [])
-    src = (pathlib.Path(master_path).parent / ts_entry['source']).resolve()
+    # normpath, not resolve(): the world folder is a symlink, and `..` must climb
+    # the path as written (worlds/<world>/…), not the link's target.
+    src = pathlib.Path(os.path.normpath(os.path.abspath(
+        pathlib.Path(master_path).parent / ts_entry['source'])))
     if not src.exists():
         return []
     with open(src) as f:

@@ -121,11 +121,12 @@ def build_compact_gid_map(master_tilelayers, catalogue,
     """
     Build src_gid → map_gid mapping for indoor maps using the two-tileset
     layout:
-    - Tiles from sources in outdoor_source_names → common GID
-      (1..common_count) via outdoor_gid_lookup. Only tiles that resolve to
-      ≤ common_count are kept; outdoor-only tiles don't belong in inside maps.
-    - All other source tiles → inside-owned, compact starting at
-      common_count + 1
+    - Tiles from sources in outdoor_source_names that the outdoor stage put
+      in the common range (1..common_count) → that common GID, via
+      outdoor_gid_lookup.
+    - All other source tiles, including outdoor-source tiles outside the
+      common range (e.g. a Pokédex from `outside` on a lab desk) →
+      inside-owned, compact starting at common_count + 1
 
     Existing assignments in inside_gid_map.json are preserved so that adding
     a new source tileset to the master doesn't reshuffle every GID.
@@ -170,8 +171,9 @@ def build_compact_gid_map(master_tilelayers, catalogue,
             kgid = outdoor_gid_lookup.get((name, tid))
             if kgid is not None and kgid <= common_count:
                 src_to_map_gid[src_gid] = kgid
-            # outdoor-only tiles (kgid > common_count or missing) are skipped
-        elif src_gid in prev_src_to_map:
+                continue
+            # Not shared with the outdoor maps: inside owns it, like any other tile.
+        if src_gid in prev_src_to_map:
             src_to_map_gid[src_gid] = prev_src_to_map[src_gid]
         else:
             needs_assignment.append(src_gid)
@@ -276,7 +278,7 @@ def update_inside_png(src_to_map_gid, common_count, inside_ts_json,
         if map_gid < INSIDE_FIRSTGID:
             continue
         name, tid, _ = src_gid_to_source(src_gid, catalogue)
-        if name is None or name in outdoor_source_names:
+        if name is None:
             continue
         dst = map_gid - INSIDE_FIRSTGID
         if dst in seen_dst:
@@ -286,11 +288,12 @@ def update_inside_png(src_to_map_gid, common_count, inside_ts_json,
     if not entries:
         return False
 
-    # Load source PNGs for inside-owned tilesets.
+    # Load source PNGs for the tilesets the inside-owned tiles come from.
+    used     = {name for name, _, _ in entries}
     src_imgs = {}
     src_cols = {}
     for fg, name, count, ts_json in catalogue:
-        if name in outdoor_source_names:
+        if name not in used:
             continue
         if name in src_imgs:
             continue
@@ -379,9 +382,9 @@ def main():
     # written by the outdoor stage). Only common tiles are present there.
     src_props_indices = {}
 
+    # Outdoor sources get theirs too, for their tiles outside the common range.
     for _, name, _, ts_json in catalogue:
-        if name not in outdoor_source_names:
-            src_props_indices[name] = lib.build_props_index(ts_json)
+        src_props_indices[name] = lib.build_props_index(ts_json)
 
     # For outdoor sources, build props from <name>_interactables.json.
     world_common_ts_path = lib.interactables_json_path()

@@ -96,7 +96,8 @@ def build_compact_gid_map(master_tilelayers, catalogue,
     """
     Build src_gid → map_gid mapping for dungeon maps.
     - Tiles from sources known to the outdoor gid_map → inherited via lookup
-    - All other tiles → compact dungeon range starting at
+    - All other tiles, including outdoor-source tiles the outdoor maps don't
+      use (so gid_map.json lacks them) → compact dungeon range starting at
       common_count + outside_count + 1
 
     Existing assignments in dungeon_gid_map.json are preserved so that adding
@@ -128,12 +129,11 @@ def build_compact_gid_map(master_tilelayers, catalogue,
             continue
         if name in outdoor_source_names:
             kgid = outdoor_gid_lookup.get((name, tid))
-            if kgid is None:
-                print(f'  WARNING: {name} tile {tid} (src_gid={src_gid}) '
-                      f'not in gid_map.json — skipping. Re-run the outdoor update first.')
+            if kgid is not None:
+                src_to_map_gid[src_gid] = kgid
                 continue
-            src_to_map_gid[src_gid] = kgid
-        elif src_gid in prev_src_to_map and prev_src_to_map[src_gid] >= DUNGEONS_FIRSTGID:
+            # Not used by the outdoor maps: dungeons own it, like any other tile.
+        if src_gid in prev_src_to_map and prev_src_to_map[src_gid] >= DUNGEONS_FIRSTGID:
             src_to_map_gid[src_gid] = prev_src_to_map[src_gid]
         else:
             needs_assignment.append(src_gid)
@@ -221,7 +221,7 @@ def update_dungeons_png(src_to_map_gid, common_count, outside_count,
         if map_gid < DUNGEONS_FIRSTGID:
             continue
         name, tid = src_gid_to_source(src_gid, catalogue)
-        if name is None or name in outdoor_source_names:
+        if name is None:
             continue
         dst = map_gid - DUNGEONS_FIRSTGID
         if dst in seen_dst:
@@ -231,11 +231,12 @@ def update_dungeons_png(src_to_map_gid, common_count, outside_count,
     if not entries:
         return False
 
-    # Load source PNGs for dungeon-owned tilesets.
+    # Load source PNGs for the tilesets the dungeon-owned tiles come from.
+    used     = {name for name, _, _ in entries}
     src_imgs = {}
     src_cols = {}
     for fg, name, count in catalogue:
-        if name in outdoor_source_names:
+        if name not in used or name in src_imgs:
             continue
         ts_path = lib.resolve_tileset_json(name)
         with open(ts_path) as f:
@@ -327,14 +328,14 @@ def main():
         columns=8, image_width=256,
     )
 
-    # Build properties index for every dungeon-owned source tileset.
+    # Build properties index for every source tileset (outdoor ones too, for
+    # their tiles the outdoor maps don't use, which the dungeons then own).
     src_props_indices = {}
     for fg, name, count in catalogue:
-        if name not in outdoor_source_names:
-            ts_path = lib.resolve_tileset_json(name)
-            with open(ts_path) as f:
-                ts_json = json.load(f)
-            src_props_indices[name] = lib.build_props_index(ts_json)
+        ts_path = lib.resolve_tileset_json(name)
+        with open(ts_path) as f:
+            ts_json = json.load(f)
+        src_props_indices[name] = lib.build_props_index(ts_json)
 
     # Recompact every run — clear stale tile entries.
     dungeons_ts_json['tiles'] = []

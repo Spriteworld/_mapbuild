@@ -18,21 +18,25 @@ Usage:
     python3 worlds/_mapbuild/update_maps.py kanto --no-post        # skip postBuild scripts
     python3 worlds/_mapbuild/update_maps.py --list                 # worlds with a mapbuild.json
 
-Stages always run in the order outdoor → inside → dungeons → extras: the
-outdoor stage writes gid_map.json, which inside and dungeons read, and
-extras compiles extra maps (test maps) against the tilesets the first three
+Stages always run in the order outdoor → inside → dungeons → townmap →
+extras: the outdoor stage writes gid_map.json, which inside and dungeons
+read; townmap draws the region map (worlds/<world>/townmap/) from the
+outdoor master, marking warps into the dungeons master's scenes; and extras
+compiles extra maps (test maps) against the tilesets the first three
 produce. A stage whose master file (or, for extras, whose mapbuild.json
 block) doesn't exist is skipped.
 """
 import argparse
+import os
 import pathlib
 import subprocess
 import sys
 
 # worlds/, so `_mapbuild` (this folder, checked out at worlds/_mapbuild) imports as a package.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+# abspath, not resolve(), so the symlinked worlds/_mapbuild stays the package path.
+sys.path.insert(0, str(pathlib.Path(os.path.abspath(__file__)).parent.parent))
 
-from _mapbuild import lib, outdoor, inside, dungeons, extras  # noqa: E402
+from _mapbuild import lib, outdoor, inside, dungeons, townmap, extras  # noqa: E402
 
 STAGES = [
     # (stage, master suffix, module); extras has no master of its own: it
@@ -40,6 +44,7 @@ STAGES = [
     ('outdoor',  '',          outdoor),
     ('inside',   '_inside',   inside),
     ('dungeons', '_dungeons', dungeons),
+    ('townmap',  '',          townmap),     # the region map, from the outdoor master
     ('extras',   None,        extras),
 ]
 STAGE_NAMES = [s for s, _, _ in STAGES]
