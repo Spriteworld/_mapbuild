@@ -166,6 +166,7 @@ class _Extras:
                     print(f'Removed {p.name} (no unmatched tiles)')
             return
         rows = (len(self.order) + EXTRAS_COLUMNS - 1) // EXTRAS_COLUMNS
+        lib.check_image_size(png_path.name, EXTRAS_COLUMNS * TILE, rows * TILE)
         img = Image.new('RGBA', (EXTRAS_COLUMNS * TILE, rows * TILE), (0, 0, 0, 0))
         tiles = []
         for etid, (src, tid) in enumerate(self.order):

@@ -97,7 +97,8 @@ Each of the outdoor, inside and dungeons stages:
    the same from run to run.
 4. Copies interaction objects into each zone, matched by position and name.
 5. Rebuilds the compiled tileset JSON and PNG, cropping pixels from the source sheets. Only tiles placed in a master
-   are compiled.
+   are compiled. The inside and dungeons images are 32 tiles wide (`WIDE_COLUMNS` in `lib.py`), and the build stops
+   if any compiled image would be over 4096px either way, since many devices can't load a bigger one.
 6. Creates a Phaser scene stub under `scenes/` for each new zone, and registers the new map and scene in the
    world's `index.js`.
 

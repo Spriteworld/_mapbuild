@@ -249,6 +249,7 @@ def update_dungeons_png(src_to_map_gid, common_count, outside_count,
     cols = dungeons_ts_json['columns']
     max_dst = max(dst for _, _, dst in entries)
     rows    = (max_dst // cols) + 1
+    lib.check_image_size(dungeons_ts_json['image'], cols * tw, rows * th)
     img     = Image.new('RGBA', (cols * tw, rows * th), (0, 0, 0, 0))
     for name, src_tid, dst_tid in entries:
         scol = src_cols[name]
@@ -325,8 +326,9 @@ def main():
     dungeons_ts_path = lib.TILESET_DIR / f'{lib.NAME}_dungeons.json'
     dungeons_ts_json = lib.load_or_init_tileset(
         dungeons_ts_path, f'{lib.NAME}_dungeons', f'{lib.NAME}_dungeons.png',
-        columns=8, image_width=256,
+        columns=lib.WIDE_COLUMNS,
     )
+    dungeons_ts_json['columns'] = lib.WIDE_COLUMNS  # one written by an older build may be narrower
 
     # Build properties index for every source tileset (outdoor ones too, for
     # their tiles the outdoor maps don't use, which the dungeons then own).
@@ -335,7 +337,7 @@ def main():
         ts_path = lib.resolve_tileset_json(name)
         with open(ts_path) as f:
             ts_json = json.load(f)
-        src_props_indices[name] = lib.build_props_index(ts_json)
+        src_props_indices[name] = lib.build_props_index(ts_json, name)
 
     # Recompact every run — clear stale tile entries.
     dungeons_ts_json['tiles'] = []

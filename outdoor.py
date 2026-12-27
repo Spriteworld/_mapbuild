@@ -517,6 +517,7 @@ def _compose_png(entries, src_imgs, src_cols, ts_json, dst_path):
     cols = ts_json['columns']
     max_dst = max(dst for _, _, dst in entries)
     rows    = (max_dst // cols) + 1
+    lib.check_image_size(dst_path.name, cols * tw, rows * th)
     img     = Image.new('RGBA', (cols * tw, rows * th), (0, 0, 0, 0))
     for name, src_tid, dst_tid in entries:
         scol = src_cols[name]
@@ -558,7 +559,7 @@ def main():
         print(f'  {name}: firstgid={fg}, tilecount={count}')
 
     src_props_indices = {
-        name: lib.build_props_index(ts_json)
+        name: lib.build_props_index(ts_json, name)
         for fg, name, count, ts_json in catalogue
     }
 

@@ -305,6 +305,7 @@ def update_inside_png(src_to_map_gid, common_count, inside_ts_json,
     cols = inside_ts_json['columns']
     max_dst = max(dst for _, _, dst in entries)
     rows    = (max_dst // cols) + 1
+    lib.check_image_size(inside_ts_json['image'], cols * tw, rows * th)
     img     = Image.new('RGBA', (cols * tw, rows * th), (0, 0, 0, 0))
     for name, src_tid, dst_tid in entries:
         scol = src_cols[name]
@@ -373,8 +374,9 @@ def main():
 
     inside_ts_path = lib.TILESET_DIR / f'{lib.NAME}_inside.json'
     inside_ts_json = lib.load_or_init_tileset(
-        inside_ts_path, f'{lib.NAME}_inside', f'{lib.NAME}_inside.png', columns=8, image_width=256,
+        inside_ts_path, f'{lib.NAME}_inside', f'{lib.NAME}_inside.png', columns=lib.WIDE_COLUMNS,
     )
+    inside_ts_json['columns'] = lib.WIDE_COLUMNS  # one written by an older build may be narrower
 
     # Build properties index for ALL sources in the catalogue.
     # For non-outdoor sources: use lib.build_props_index() on the source JSON.
@@ -384,7 +386,7 @@ def main():
 
     # Outdoor sources get theirs too, for their tiles outside the common range.
     for _, name, _, ts_json in catalogue:
-        src_props_indices[name] = lib.build_props_index(ts_json)
+        src_props_indices[name] = lib.build_props_index(ts_json, name)
 
     # For outdoor sources, build props from <name>_interactables.json.
     world_common_ts_path = lib.interactables_json_path()

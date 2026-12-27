@@ -438,11 +438,68 @@ def extract_region(data, src_w, src_h, ox, oy, dst_w, dst_h,
     return out
 
 
-def build_props_index(tileset_json):
-    """Return {tile_id (0-based): props_list} from a tileset JSON."""
-    return {tile['id']: tile['properties']
-            for tile in tileset_json.get('tiles', [])
-            if 'properties' in tile}
+def build_props_index(tileset_json, source=None):
+    """Return {tile_id (0-based): props_list} from a tileset JSON.
+
+    Given the tileset's stem name as `source`, the tiles that the world's masters place only above
+    the ground layer lose their ge_collide properties (see top_only_tiles)."""
+    index = {tile['id']: tile['properties']
+             for tile in tileset_json.get('tiles', [])
+             if 'properties' in tile}
+    if source is not None:
+        top_only = top_only_tiles()
+        for tid, props in index.items():
+            if (source, tid) in top_only:
+                index[tid] = [p for p in props if not p['name'].startswith('ge_collide')]
+    return index
+
+
+# ── Tiles above the ground layer ────────────────────────────────────────────
+
+# Layers drawn over a character walking on the 'ground' char layer. grid-engine checks a
+# character's collisions only up to its own char layer, so ge_collide here blocks nobody; the
+# game's own all-layer checks (surfing, trainer sight) would still see it.
+ABOVE_GROUND_LAYERS = ('middle', 'top', 'sky')
+
+_top_only = {}
+
+
+def top_only_tiles():
+    """{(source tileset stem, 0-based tile id)} of the tiles that this world's masters place only
+    on ABOVE_GROUND_LAYERS: roof edges, treetops, the tops of signs and furniture. The build drops
+    their ge_collide properties, so a top-layer tile never collides. A tile also placed lower down
+    (a floor or wall tile reused overhead) keeps its collision everywhere."""
+    if NAME in _top_only:
+        return _top_only[NAME]
+    above, below = set(), set()
+    for suffix in ('', '_inside', '_dungeons'):
+        path = MAPS_DIR / f'{NAME}{suffix}.json'
+        if not path.exists():
+            continue
+        with open(path) as f:
+            master = json.load(f)
+        ranges = []
+        for ts in master.get('tilesets', []):
+            stem = pathlib.PurePosixPath(ts.get('source', '')).stem
+            ts_path = resolve_tileset_json(stem)
+            if ts_path:
+                with open(ts_path) as f:
+                    ranges.append((ts['firstgid'], json.load(f).get('tilecount', 0), stem))
+        ranges.sort(reverse=True)
+        for layer in master['layers']:
+            if layer['type'] != 'tilelayer':
+                continue
+            bucket = above if layer['name'] in ABOVE_GROUND_LAYERS else below
+            for gid in set(layer['data']):
+                gid &= ~_GID_FLAGS
+                if not gid:
+                    continue
+                for first, count, stem in ranges:
+                    if first <= gid < first + count:
+                        bucket.add((stem, gid - first))
+                        break
+    _top_only[NAME] = above - below
+    return _top_only[NAME]
 
 
 # ── Filename / scene-key conventions ───────────────────────────────────────
@@ -541,6 +598,22 @@ def tilelayer_insert_index(route_layers):
 
 # ── Tileset I/O ─────────────────────────────────────────────────────────────
 
+# Many devices can't load a texture taller or wider than this; the map then
+# draws black.
+MAX_IMAGE_SIZE = 4096
+
+# Columns of the inside and dungeons tilesets, the ones with the most tiles.
+WIDE_COLUMNS = 32
+
+
+def check_image_size(name, width, height):
+    """Stop the build before it writes a tileset image too big to load."""
+    if max(width, height) > MAX_IMAGE_SIZE:
+        raise SystemExit(
+            f'ERROR: {name} would be {width}x{height}, over the {MAX_IMAGE_SIZE}px '
+            'that every device can load. Give the tileset more columns.')
+
+
 def load_or_init_tileset(path, name, image, columns, *, image_width=None):
     """Return the tileset JSON at `path`, creating a fresh empty one when
     the file is missing. `columns` and the optional `image_width` set the
@@ -604,6 +677,7 @@ def write_tileset_png(entries, source_image_path, ts_json, dst_png_path,
     cols = ts_json['columns']
     max_dst = max(dst for _, dst in entries)
     rows    = (max_dst // cols) + 1
+    check_image_size(dst_png_path.name, cols * tw, rows * th)
     img     = Image.new('RGBA', (cols * tw, rows * th), (0, 0, 0, 0))
     for src_tid, dst_tid in entries:
         sx = (src_tid % source_columns) * tw
