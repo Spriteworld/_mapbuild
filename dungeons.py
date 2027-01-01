@@ -42,8 +42,11 @@ LAYER_TEMPLATE = [
     ('top',          'top',    False),
     ('interactions', None,     True),
 ]
+# Hidden layers of the master that the game puts in place of others (src/utilities/stoppedWater.js). Only the maps
+# that have tiles on them get them.
+SWAP_LAYERS = ['stopped_floor', 'stopped_water', 'stopped_top']
 LAYER_CHAR  = {name: char for name, char, is_obj in LAYER_TEMPLATE if not is_obj}
-LAYER_ORDER = [name for name, _, _ in LAYER_TEMPLATE]
+LAYER_ORDER = [name for name, _, _ in LAYER_TEMPLATE] + SWAP_LAYERS
 
 
 def make_dungeons_tilesets(common_count, outside_count):
@@ -90,9 +93,37 @@ def src_gid_to_source(src_gid, catalogue):
 
 # ── GID assignment ─────────────────────────────────────────────────────────
 
+def source_animations(catalogue):
+    """src_gid → [(frame src_gid, duration)] for every animated source tile."""
+    out = {}
+    for fg, name, count in catalogue:
+        with open(lib.resolve_tileset_json(name)) as f:
+            tiles = json.load(f).get('tiles', [])
+        for t in tiles:
+            if t.get('animation'):
+                out[fg + t['id']] = [(fg + fr['tileid'], fr['duration']) for fr in t['animation']]
+    return out
+
+
+def dungeon_animations(used, animations, catalogue, outdoor_gid_lookup, outdoor_animated):
+    """The animated tiles the dungeons have to own, frames and all: those on the
+    maps that the outdoor tileset doesn't already animate. A tile and its frames
+    must share a tileset, so a frame that is animated itself comes along too."""
+    owned = {}
+    todo = [g for g in used if g in animations
+            and outdoor_gid_lookup.get(src_gid_to_source(g, catalogue)[:2]) not in outdoor_animated]
+    while todo:
+        g = todo.pop()
+        if g in owned:
+            continue
+        owned[g] = animations[g]
+        todo += [f for f, _ in animations[g] if f in animations and f in used]
+    return owned
+
+
 def build_compact_gid_map(master_tilelayers, catalogue,
                             outdoor_gid_lookup, outdoor_source_names,
-                            common_count, outside_count):
+                            common_count, outside_count, owned_animations=None):
     """
     Build src_gid → map_gid mapping for dungeon maps.
     - Tiles from sources known to the outdoor gid_map → inherited via lookup
@@ -118,7 +149,9 @@ def build_compact_gid_map(master_tilelayers, catalogue,
         for layer in master_tilelayers.values()
         for gid in layer.get('data', [])
         if gid != 0
-    })
+    } | {frame for frames in (owned_animations or {}).values() for frame, _ in frames})
+    own = {g for g in owned_animations or {}} | {
+        frame for frames in (owned_animations or {}).values() for frame, _ in frames}
 
     src_to_map_gid = {}
     needs_assignment = []
@@ -127,7 +160,7 @@ def build_compact_gid_map(master_tilelayers, catalogue,
         name, tid = src_gid_to_source(src_gid, catalogue)
         if name is None:
             continue
-        if name in outdoor_source_names:
+        if name in outdoor_source_names and src_gid not in own:
             kgid = outdoor_gid_lookup.get((name, tid))
             if kgid is not None:
                 src_to_map_gid[src_gid] = kgid
@@ -313,9 +346,20 @@ def main():
         with open(lib.TILESET_DIR / f'{lib.NAME}_outside.json') as f:
             outside_count = json.load(f)['tilecount']
 
+    # World gids the outdoor tilesets animate already (0-based ids there).
+    outdoor_animated = set()
+    for ts_name, first in ((lib.interactables_name(), 1), (f'{lib.NAME}_outside', common_count + 1)):
+        ts_path = lib.TILESET_DIR / f'{ts_name}.json'
+        if ts_path.exists():
+            with open(ts_path) as f:
+                outdoor_animated |= {first + t['id'] for t in json.load(f).get('tiles', []) if t.get('animation')}
+    used = {gid for layer in master_tilelayers.values() for gid in layer.get('data', []) if gid}
+    owned_animations = dungeon_animations(used, source_animations(catalogue), catalogue,
+                                          outdoor_gid_lookup, outdoor_animated)
+
     src_to_map_gid, map_gid_to_src, gid_map_raw = build_compact_gid_map(
         master_tilelayers, catalogue,
-        outdoor_gid_lookup, outdoor_source_names, common_count, outside_count,
+        outdoor_gid_lookup, outdoor_source_names, common_count, outside_count, owned_animations,
     )
     DUNGEONS_FIRSTGID = common_count + outside_count + 1
     dungeons_count = sum(1 for g in src_to_map_gid.values() if g >= DUNGEONS_FIRSTGID)
@@ -399,6 +443,7 @@ def main():
                 new_layer = lib.make_layer(kname, dst_w, dst_h, LAYER_CHAR.get(kname))
                 new_layer['id']   = max_lid
                 new_layer['data'] = converted
+                new_layer['visible'] = klayer.get('visible', True)
                 route['layers'].insert(inter_idx, new_layer)
                 inter_idx += 1
                 print(f'  added layer "{kname}" from master ({non_zero} non-zero tiles)')
@@ -437,6 +482,17 @@ def main():
     with open(gid_map_path, 'w') as f:
         json.dump(gid_map_raw, f, indent=2)
     print(f'\nUpdated dungeon_gid_map.json ({len(src_to_map_gid)} total entries)')
+
+    # Animations, with the frames' own properties.
+    for src_gid, frames in owned_animations.items():
+        for g in [src_gid] + [frame for frame, _ in frames]:
+            ensure_dungeons_tile(dungeons_ts_json, src_to_map_gid[g], g, catalogue,
+                                 src_props_indices, common_count, outside_count)
+        tile_id = src_to_map_gid[src_gid] - DUNGEONS_FIRSTGID
+        next(t for t in dungeons_ts_json['tiles'] if t['id'] == tile_id)['animation'] = [
+            {'duration': ms, 'tileid': src_to_map_gid[frame] - DUNGEONS_FIRSTGID} for frame, ms in frames]
+    if owned_animations:
+        print(f'  {len(owned_animations)} animated tile(s)')
 
     if update_dungeons_png(src_to_map_gid, common_count, outside_count,
                             dungeons_ts_json, dungeons_ts_path, catalogue,

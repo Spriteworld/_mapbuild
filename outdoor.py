@@ -55,6 +55,10 @@ OFFSET_Y = 0
 # zones whose file name isn't the snake_case of the zone name.
 NAME_TO_FILE = {}
 
+# A JSON file in master/maps (`outdoor.tilesFrom`) whose `tiles` list names more tiles ("<tileset>:<id>") the world
+# draws in code, for the tileset to have though no map shows them.
+TILES_FROM = None
+
 # (layer_name, ge_charLayer_value, is_objectgroup) — render-stack order.
 LAYER_TEMPLATE = [
     ('floor',        None,     False),
@@ -145,13 +149,16 @@ def build_compact_gid_map(master_tilelayers, catalogue,
                 continue
             outdoor_keys.add((name, tid))
 
+    if TILES_FROM:
+        for tile in json.loads((lib.MAPS_DIR / TILES_FROM).read_text())['tiles']:
+            name, _, tid = tile.rpartition(':')
+            outdoor_keys.add((name, int(tid)))
+
     # Animation frames from any source — always need a world GID even
     # when not placed on a tilelayer directly.
     anim_keys = set()
     for fg, name, count, ts_json in catalogue:
-        for t in ts_json.get('tiles', []):
-            if 'animation' not in t:
-                continue
+        for t in used_animations(ts_json, name, outdoor_keys):
             anim_keys.add((name, t['id']))
             for frame in t['animation']:
                 anim_keys.add((name, frame['tileid']))
@@ -291,6 +298,18 @@ def remap_data(data, catalogue, src_to_world, world_to_src,
 
 # ── Animation support ──────────────────────────────────────────────────────
 
+# Tilesets with many animated tiles, of which a world draws only some: only the
+# animations its outdoor maps use are built. Other tilesets' always are.
+PLACED_ONLY_SOURCES = {'frlg_extra'}
+
+
+def used_animations(ts_json, name, used):
+    """The animated tiles of a tileset that go into the world's tilesets.
+    `used`: the (source, tile id) keys that are drawn on the maps."""
+    return [t for t in ts_json.get('tiles', [])
+            if 'animation' in t and (name not in PLACED_ONLY_SOURCES or (name, t['id']) in used)]
+
+
 def ensure_anim_tiles_in_world(catalogue, src_to_world, world_to_src,
                                 gid_map, new_mappings,
                                 world_common_ts_json, world_outside_ts_json,
@@ -301,9 +320,7 @@ def ensure_anim_tiles_in_world(catalogue, src_to_world, world_to_src,
     max_world   = max(world_to_src.keys(), default=0)
     ts_modified = False
     for fg, name, count, ts_json in catalogue:
-        for t in ts_json.get('tiles', []):
-            if 'animation' not in t:
-                continue
+        for t in used_animations(ts_json, name, src_to_world):
             frame_tids = {f['tileid'] for f in t['animation']}
             frame_tids.add(t['id'])
             for tid in sorted(frame_tids):
@@ -413,7 +430,7 @@ def sync_world_animations(catalogue, src_to_world, common_count,
 
 def build_anim_png(catalogue, src_to_world):
     """
-    Write animation.png — a single-row sprite sheet of every animation frame
+    Write animation.png — a sprite sheet, 32 tiles wide, of every animation frame
     tile (from any source), ordered by world GID. Visual reference only;
     the tiles themselves live in their canonical sheets for the engine.
     """
@@ -447,12 +464,14 @@ def build_anim_png(catalogue, src_to_world):
         src_imgs[name] = Image.open(lib.tileset_png_path(ts_json, name)).convert('RGBA')
         src_cols[name] = ts_json['columns']
 
-    out_img = Image.new('RGBA', (len(anim_tiles) * tw, th), (0, 0, 0, 0))
+    out_cols = min(len(anim_tiles), 32)
+    out_img = Image.new('RGBA', (out_cols * tw, -(-len(anim_tiles) // out_cols) * th), (0, 0, 0, 0))
     for i, (_, name, tid) in enumerate(anim_tiles):
         cols = src_cols[name]
         sx = (tid % cols) * tw
         sy = (tid // cols) * th
-        out_img.paste(src_imgs[name].crop((sx, sy, sx + tw, sy + th)), (i * tw, 0))
+        out_img.paste(src_imgs[name].crop((sx, sy, sx + tw, sy + th)),
+                      ((i % out_cols) * tw, (i // out_cols) * th))
 
     out_path = lib.TILESET_DIR / 'animation.png'
     out_img.save(out_path)
@@ -568,7 +587,7 @@ def main():
     world_common_ts_json  = lib.load_or_init_tileset(
         world_common_ts_path,  lib.interactables_name(), f'{lib.interactables_name()}.png', columns=16, image_width=512)
     world_outside_ts_json = lib.load_or_init_tileset(
-        world_outside_ts_path, f'{lib.NAME}_outside', f'{lib.NAME}_outside.png', columns=16, image_width=512)
+        world_outside_ts_path, f'{lib.NAME}_outside', f'{lib.NAME}_outside.png', columns=lib.WIDE_COLUMNS)
 
     # Read <name>_inside.json to find which gen3_outside tiles are also used indoors.
     inside_master_path        = lib.MAPS_DIR / f'{lib.NAME}_inside.json'
@@ -627,6 +646,7 @@ def main():
     )
     print(f'Compact GID map: {len(src_to_world)} tiles '
           f'({common_count} common, {len(src_to_world)-common_count} outdoor-only)')
+    world_outside_ts_json['columns'] = lib.wide_columns(len(src_to_world) - common_count)
 
     world_common_ts_modified  = False
     world_outside_ts_modified = False
@@ -863,8 +883,9 @@ def main():
 
 def run():
     """Run the outdoor stage for the world set by lib.configure()."""
-    global OFFSET_X, OFFSET_Y, NAME_TO_FILE
+    global OFFSET_X, OFFSET_Y, NAME_TO_FILE, TILES_FROM
     cfg = lib.stage_config('outdoor')
     OFFSET_X, OFFSET_Y = cfg.get('offset', [0, 0])
     NAME_TO_FILE = cfg.get('nameToFile', {})
+    TILES_FROM = cfg.get('tilesFrom')
     main()

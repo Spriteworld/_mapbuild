@@ -97,7 +97,7 @@ Each of the outdoor, inside and dungeons stages:
    the same from run to run.
 4. Copies interaction objects into each zone, matched by position and name.
 5. Rebuilds the compiled tileset JSON and PNG, cropping pixels from the source sheets. Only tiles placed in a master
-   are compiled. The inside and dungeons images are 32 tiles wide (`WIDE_COLUMNS` in `lib.py`), and the build stops
+   are compiled. The outside, inside and dungeons images are 32 tiles wide (`WIDE_COLUMNS` in `lib.py`; 64 when 32 would make the image too tall), and the build stops
    if any compiled image would be over 4096px either way, since many devices can't load a bigger one.
 6. Creates a Phaser scene stub under `scenes/` for each new zone, and registers the new map and scene in the
    world's `index.js`.
@@ -240,9 +240,11 @@ Configure it with an optional `townmap` block in `mapbuild.json`:
 | `citySize` | `[2, 2]` | Squares every city's block covers |
 | `landMargin` | `2` | Squares of land drawn past the zones before open void turns to sea |
 | `coastSmooth` | `4` | Squares: the outer coast fills in inlets up to twice this wide and rounds its corners; `0` turns it off |
-| `zones` | `{}` | Per zone: `kind` (`town`, `route`, `sea` or `hidden`) and `label` |
+| `zones` | `{}` | Per zone: `kind` (`town`, `route`, `sea` or `hidden`), `label`, and `rock` (`true` draws its land as mountain) |
 | `landmarkReach` | `2.0` | How many squares a marker may move from its entrance to sit on a road |
+| `townOnFoot` | `false` | Puts a town's block where most of it can be walked on, not where its zone covers most (an island town in a zone that is mostly sea) |
 | `markerSides` | `{}` | `{ "<Place>": "north\|south\|east\|west" }`: a place crowded off the road goes on that side of it |
+| `exclude` | `[]` | Zones left off the map, such as islands the games draw on a map of their own. They are listed in the JSON's `away` (`name`, `label`, `scene`, `cell`), so the game can still name them; the player has no marker there and can't fly from there |
 | `links` | `[]` | Connections through a map the master doesn't hold, such as a forest built as its own scene: `from` and `to` zones, an optional `via` place that gets a marker on the line, and `sea: true` for a sea route |
 
 ## mapbuild.json
@@ -266,6 +268,7 @@ The file goes in `worlds/<world>/master/maps/mapbuild.json`. Only `name` and `sc
 | `name` | The file-name stem. Masters are `<name>.json`, `<name>_inside.json` and `<name>_dungeons.json`. It also names the tilesets (`<name>_outside` and so on) and `<name>.world` |
 | `scenePrefix` | Added to the front of every zone name to make its scene key (`Route1` → `KantoRoute1`), so different worlds can reuse zone names |
 | `outdoor.offset` | The master pixel position of the world origin `(0, 0)`: `master_pixel = world_pixel + offset`. Work it out from a warp whose target position you know (see the docstring in `outdoor.py`) |
+| `outdoor.tilesFrom` | Optional. A JSON file in `master/maps/` whose `tiles` list names tiles (`<tileset>:<id>`) the world draws in code, so the tileset has them though no map shows them. Hoenn's `edges.json` |
 | `*.nameToFile` | Zone name → output file name, for zones whose file name isn't the snake_case of the zone name |
 | `*.nameToSceneKey` | Zone name → scene key (before the prefix is added), for maps registered under a different name |
 | `extras` | Optional. `masters` is a folder of hand-made Tiled maps and `output` is where their compiled copies go. Both paths are relative to the project root |

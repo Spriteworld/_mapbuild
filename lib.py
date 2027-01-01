@@ -602,8 +602,16 @@ def tilelayer_insert_index(route_layers):
 # draws black.
 MAX_IMAGE_SIZE = 4096
 
-# Columns of the inside and dungeons tilesets, the ones with the most tiles.
+# Columns of the outside, inside and dungeons tilesets, unless they hold more tiles than fit under MAX_IMAGE_SIZE.
 WIDE_COLUMNS = 32
+
+
+def wide_columns(count):
+    """Columns of a tileset of `count` tiles: WIDE_COLUMNS, doubled while it would be too tall."""
+    columns = WIDE_COLUMNS
+    while -(-count // columns) * 32 > MAX_IMAGE_SIZE and columns * 64 <= MAX_IMAGE_SIZE:
+        columns *= 2
+    return columns
 
 
 def check_image_size(name, width, height):
